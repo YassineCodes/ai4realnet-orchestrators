@@ -15,7 +15,9 @@ from ai4realnet_orchestrators.power_grid.operational_test_runner import (
 )
 from ai4realnet_orchestrators.power_grid.reliability_test_runner import (
     TestRunner_KPI_DF_052_Power_Grid,
-    TestRunner_KPI_DF_057_Power_Grid
+    TestRunner_KPI_DF_053_Power_Grid,
+    TestRunner_KPI_DF_057_Power_Grid,
+    TestRunner_KPI_DF_090_Power_Grid
 )
 from ai4realnet_orchestrators.power_grid.test_runner_kpi_af_051_power_grid import (
     TestRunner_KPI_AF_051_Power_Grid
@@ -210,11 +212,11 @@ power_grid_orchestrator = Orchestrator(
             test_id="855729a4-6729-4ae2-bb8d-443ef4867d94", scenario_ids=['81f18394-0164-4896-9408-4315bcfcc5e0'], benchmark_id="43040944-39ac-47c9-b91d-bc8ca5693b3c"
         ),
 
-        # # KPI-DF-053: Domain shift generalization gap (Power Grid)
-        # "17b805b2-b773-4c22-8ba9-598780e7a40d": TestRunner_KPI_DF_053_Power_Grid(
-        #     test_id="17b805b2-b773-4c22-8ba9-598780e7a40d", scenario_ids=['9fdfbb00-0754-444a-88c8-c8549e2cc6f9'], benchmark_id="43040944-39ac-47c9-b91d-bc8ca5693b3c"
-        # ),
-        #
+        # KPI-DF-053: Domain shift generalization gap (Power Grid)
+        "17b805b2-b773-4c22-8ba9-598780e7a40d": TestRunner_KPI_DF_053_Power_Grid(
+            test_id="17b805b2-b773-4c22-8ba9-598780e7a40d", scenario_ids=['9fdfbb00-0754-444a-88c8-c8549e2cc6f9'], benchmark_id="43040944-39ac-47c9-b91d-bc8ca5693b3c"
+        ),
+
         # # KPI-DF-054: Domain shift out of domain detection accuracy (Power Grid)
         # "7149a428-b0a7-48f7-ba55-4d553932af41": TestRunner_KPI_DF_054_Power_Grid(
         #     test_id="7149a428-b0a7-48f7-ba55-4d553932af41", scenario_ids=['747cba94-8353-4982-9964-ba0b8361e689'], benchmark_id="43040944-39ac-47c9-b91d-bc8ca5693b3c"
@@ -235,10 +237,10 @@ power_grid_orchestrator = Orchestrator(
             test_id="c5e4f893-4302-47e8-98d6-b5fbcb10963a", scenario_ids=['4d2b00cd-447a-4c7e-8cab-863f0402cb67'], benchmark_id="43040944-39ac-47c9-b91d-bc8ca5693b3c"
         ),
 
-        # # KPI-DF-090: Domain shift forgetting rate (Power Grid)
-        # "648afbec-80ad-4490-869f-6c3d8088d50f": TestRunner_KPI_DF_090_Power_Grid(
-        #     test_id="648afbec-80ad-4490-869f-6c3d8088d50f", scenario_ids=['99dfde1e-2798-4741-b3eb-610a3e847bc8'], benchmark_id="43040944-39ac-47c9-b91d-bc8ca5693b3c"
-        # ),
+        # KPI-DF-090: Domain shift forgetting rate (Power Grid)
+        "648afbec-80ad-4490-869f-6c3d8088d50f": TestRunner_KPI_DF_090_Power_Grid(
+            test_id="648afbec-80ad-4490-869f-6c3d8088d50f", scenario_ids=['99dfde1e-2798-4741-b3eb-610a3e847bc8'], benchmark_id="43040944-39ac-47c9-b91d-bc8ca5693b3c"
+        ),
 
         # KPI-RS-058: Robustness to operator input (Power Grid)
         "75cc9343-9371-4eb1-9613-22a26c67fc00": TestRunner_KPI_RS_058_Power_Grid(

@@ -46,12 +46,12 @@ from ray.rllib.evaluation.metrics import (
     collect_metrics,
     summarize_episodes,
 )
-from edited_curr_agent_classes.rollout_worker import RolloutWorker
-from edited_curr_agent_classes.worker_set import WorkerSet
+from modified_curriculum_classes.rollout_worker import RolloutWorker
+from modified_curriculum_classes.worker_set import WorkerSet
 from ray.rllib.execution.common import (
     STEPS_TRAINED_THIS_ITER_COUNTER,  # TODO: Backward compatibility.
 )
-from edited_curr_agent_classes.rollout_ops import synchronous_parallel_sample
+from modified_curriculum_classes.rollout_ops import synchronous_parallel_sample
 from ray.rllib.execution.train_ops import multi_gpu_train_one_step, train_one_step
 from ray.rllib.offline import get_dataset_and_shards
 from ray.rllib.offline.estimators import (

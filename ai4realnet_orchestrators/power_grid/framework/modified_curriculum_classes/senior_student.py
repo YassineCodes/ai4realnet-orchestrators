@@ -36,7 +36,7 @@ from sklearn.base import BaseEstimator
 # Updated imports for production folder structure
 from modified_curriculum_classes.ppo import PPOConfig
 from modified_curriculum_classes.senior_env_rllib import SeniorEnvRllib
-from curriculumagent.senior.rllib_execution.senior_model_rllib import Grid2OpCustomModel
+from modified_curriculum_classes.senior_model_rllib import Grid2OpCustomModelTF as Grid2OpCustomModel  # renamed in curriculumagent 1.1.0 (TF model, framework "tf2")
 from modified_curriculum_classes.my_agent import MyAgent
 from perturbation_agents.base_perturb_agent import BasePerturbationAgent
 
@@ -479,7 +479,8 @@ class Senior:
                     "custom_model_config": self.model_config
                 }
             )
-            .evaluation(evaluation_num_workers=1)
+            # num_workers=0: everything in this process (Ray 2.5 actors fail with pydantic 2)
+            .evaluation(evaluation_num_workers=0 if num_workers == 0 else 1)
         )
 
         # Add additional configuration

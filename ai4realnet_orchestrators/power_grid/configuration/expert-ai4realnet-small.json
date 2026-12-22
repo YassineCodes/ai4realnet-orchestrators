@@ -1,7 +1,9 @@
 {
     "scenarios": [
         "81f18394-0164-4896-9408-4315bcfcc5e0",
-        "4d2b00cd-447a-4c7e-8cab-863f0402cb67"
+        "4d2b00cd-447a-4c7e-8cab-863f0402cb67",
+        "99dfde1e-2798-4741-b3eb-610a3e847bc8",
+        "9fdfbb00-0754-444a-88c8-c8549e2cc6f9"
     ],
 
     "default_config": {

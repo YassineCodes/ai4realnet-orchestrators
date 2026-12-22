@@ -1460,8 +1460,8 @@ wheels = [
 
 [[package]]
 name = "domain-shift-kpis"
-version = "0.0.1"
-source = { git = "https://github.com/ainetus/T4.2_Domain_Shift_KPIs.git?rev=main#49eb538afe5552411fd7171047030153e4a18ed4" }
+version = "0.1.0.dev0"
+source = { git = "https://github.com/ainetus/T4.2_Domain_Shift_KPIs.git?rev=main#a1a6fe64fcbd01d8258d0b212f29d42a327793ce" }
 dependencies = [
     { name = "gymnasium" },
     { name = "numpy" },

@@ -14,7 +14,10 @@
         "2eaf04e3-090a-4c13-b923-ac86de1b6db1",
         "4523d73e-427a-42a1-b841-c9668373fafb",
         "547f8244-d091-40da-892d-ee24a26ee29f",
-        "0c0730f2-e795-4c9d-8220-9bee29c46dc6"
+        "0c0730f2-e795-4c9d-8220-9bee29c46dc6",
+        "4d2b00cd-447a-4c7e-8cab-863f0402cb67",
+        "99dfde1e-2798-4741-b3eb-610a3e847bc8",
+        "9fdfbb00-0754-444a-88c8-c8549e2cc6f9"
     ],
 
     "default_config": {
@@ -23,6 +26,18 @@
     },
 
     "specific_config": {
+        "81f18394-0164-4896-9408-4315bcfcc5e0": {
+            "scenario_shift_name": "ai4realnet_large_shift"
+        },
+        "4d2b00cd-447a-4c7e-8cab-863f0402cb67": {
+            "scenario_shift_name": "ai4realnet_large_shift"
+        },
+        "99dfde1e-2798-4741-b3eb-610a3e847bc8": {
+            "scenario_shift_name": "ai4realnet_large_shift"
+        },
+        "9fdfbb00-0754-444a-88c8-c8549e2cc6f9": {
+            "scenario_shift_name": "ai4realnet_large_shift"
+        },
         "1569d73e-427a-42a1-b841-c9668373rteg": {
             "agent_type": "XXX",
             "scenario_name": "YYY",

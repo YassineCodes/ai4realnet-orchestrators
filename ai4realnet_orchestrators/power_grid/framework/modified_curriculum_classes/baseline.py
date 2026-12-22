@@ -317,10 +317,37 @@ class CurriculumAgent(BaseAgent):
         ckpt_path = save_path / "checkpoints"
         ckpt_path.mkdir(parents=True, exist_ok=True)
         
+        # Ray 2.5 (pinned by curriculumagent) only supports pydantic 1, but pydantic 2 is installed
+        # (required by fab-clientlib): Ray is run as its minimal installation, without pydantic
+        from pydantic import fields as pydantic_fields
+        ray_without_pydantic = not hasattr(pydantic_fields, "ModelField")
+        if ray_without_pydantic:
+            from ray._private import utils as ray_utils
+            from ray.util import serialization_addons
+            # - in this process: no pydantic 1 serializer (no pydantic object is sent to Ray), and
+            #   minimal node agent and dashboard
+            serialization_addons.register_pydantic_serializer = lambda context: None
+            ray_utils.check_dashboard_dependencies_installed = lambda: False
+
         # Initialize Ray for distributed training
         if not ray.is_initialized():
             logger.info("Initializing Ray for distributed training")
-            ray.init()
+            python_path = os.environ.get("PYTHONPATH")
+            if ray_without_pydantic:
+                # - in the processes started by Ray: pydantic hidden by ray_minimal_site/sitecustomize.py,
+                #   loaded at their start-up through PYTHONPATH (they inherit it from this process)
+                ray_site = str(Path(__file__).resolve().parent / "ray_minimal_site")
+                os.environ["PYTHONPATH"] = os.pathsep.join(filter(None, [ray_site, python_path]))
+            try:
+                ray.init(include_dashboard=False)
+            finally:  # the other processes started from here keep pydantic
+                if python_path is None:
+                    os.environ.pop("PYTHONPATH", None)
+                else:
+                    os.environ["PYTHONPATH"] = python_path
+
+        # Training dependencies (RLlib), imported here only: not needed for inference
+        from modified_curriculum_classes.senior_student import Senior
 
         try:
             # Initialize and configure Senior trainer
@@ -339,7 +366,7 @@ class CurriculumAgent(BaseAgent):
             
             # Update agent with trained model
             logger.info("Training completed. Updating agent with new model")
-            self.agent = self.senior.get_my_agent(path=model_path)
+            self.agent = self.senior.get_my_agent(model_save_path=model_path)
             
             logger.info("Training pipeline completed successfully")
             
@@ -686,7 +713,7 @@ class CurriculumAgent(BaseAgent):
         agent_path = save_path / "model"
         logger.info("Stage 6: Finalizing trained agent")
         
-        self.agent = senior.get_my_agent(path=agent_path)
+        self.agent = senior.get_my_agent(model_save_path=agent_path)
         self.save(save_path)
         
         logger.info("Full pipeline training completed successfully")

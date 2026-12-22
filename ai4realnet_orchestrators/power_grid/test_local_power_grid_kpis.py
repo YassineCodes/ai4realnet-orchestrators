@@ -35,6 +35,8 @@ logging.getLogger("ai4realnet_orchestrators").setLevel(logging.INFO)
 # Silence particularly noisy libraries
 logging.getLogger("grid2op").setLevel(logging.ERROR)
 logging.getLogger("lightsim2grid").setLevel(logging.ERROR)
+logging.getLogger("domain_shift_kpis").setLevel(logging.INFO)
+logging.getLogger("LJNAgent").setLevel(logging.ERROR)
 
 logger = logging.getLogger(__name__)
 
@@ -86,6 +88,10 @@ PowerGridTestRunner.load_submission_data = staticmethod(load_submission_data_loc
 
 EXPERT_SUBMISSION = os.path.join(SCRIPT_DIR, "configuration", "expert-ai4realnet-small.json")
 CURRICULUM_SUBMISSION = os.path.join(SCRIPT_DIR, "configuration", "curriculum-ai4realnet-small.json")
+RANDOM_SUBMISSION = os.path.join(SCRIPT_DIR, "configuration", "random-ai4realnet-small.json")
+# agent of the Reliability KPIs: RELIABILITY_AGENT=random | curriculum | expert (default)
+RELIABILITY_SUBMISSION = {"random": RANDOM_SUBMISSION,
+                          "curriculum": CURRICULUM_SUBMISSION}.get(os.environ.get("RELIABILITY_AGENT"), EXPERT_SUBMISSION)
 
 reliability_runner = ReliabilityTestRunner(test_id="855729a4-6729-4ae2-bb8d-443ef4867d94",
                                            scenario_ids=['81f18394-0164-4896-9408-4315bcfcc5e0'],
@@ -93,7 +99,7 @@ reliability_runner = ReliabilityTestRunner(test_id="855729a4-6729-4ae2-bb8d-443e
                                            use_weekly_subset=True)
 
 reliability_runner.init(
-    submission_data_url=EXPERT_SUBMISSION,
+    submission_data_url=RELIABILITY_SUBMISSION,
     submission_id="local_test_reliability"
 )
 
@@ -179,7 +185,8 @@ try:
     if rel_cache:
         for kpi_id, info in RELIABILITY_KPI_MAPPING.items():
             val = rel_cache.get(info['metric_key'], 0.0)
-            print(f"  - {info['name']}: {val:.4f}")
+            # None: the KPI does not apply to the agent (no fine-tuning), no score is uploaded
+            print(f"  - {info['name']}: " + ("n/a (agent cannot be fine-tuned)" if val is None else f"{val:.4f}"))
             print(f"    Description: {info['description']}")
     else:
         print("  ⚠️ No reliability results found in cache.")

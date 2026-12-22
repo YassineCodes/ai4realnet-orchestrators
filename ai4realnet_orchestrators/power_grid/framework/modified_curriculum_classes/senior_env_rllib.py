@@ -17,8 +17,8 @@ from ray._raylet import ObjectRef
 from sklearn.base import BaseEstimator
 
 from curriculumagent.common.obs_converter import obs_to_vect
-from edited_curr_agent_classes.utilities import find_best_line_to_reconnect, split_and_execute_action, revert_topo
-from curriculumagent.senior.rllib_execution.alternative_rewards import PPO_Reward
+from modified_curriculum_classes.utilities import find_best_line_to_reconnect, split_and_execute_action, revert_topo
+from modified_curriculum_classes.alternative_rewards import PPO_Reward
 
 from perturbation_agents.base_perturb_agent import BasePerturbationAgent
 
@@ -346,7 +346,7 @@ class SeniorEnvRllib(gym.Env):
         self.calls_to_run_na = 0
 
         try:
-            if seed:
+            if seed is not None:  # RLlib seeds the local worker with 0
                 self.single_env.seed(seed)
             if isinstance(options, dict):
                 if "id" in options.keys():

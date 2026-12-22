@@ -13,7 +13,7 @@ import dataclasses
 import logging
 from typing import List, Optional, Type, Union, TYPE_CHECKING
 
-from edited_curr_agent_classes.algorithm import Algorithm
+from modified_curriculum_classes.algorithm import Algorithm
 from ray.rllib.algorithms.algorithm_config import AlgorithmConfig, NotProvided
 from ray.rllib.algorithms.pg import PGConfig
 from ray.rllib.algorithms.ppo.ppo_catalog import PPOCatalog
@@ -22,7 +22,7 @@ from ray.rllib.algorithms.ppo.ppo_learner import (
     LEARNER_RESULTS_KL_KEY,
 )
 from ray.rllib.core.rl_module.rl_module import SingleAgentRLModuleSpec
-from edited_curr_agent_classes.rollout_ops import (
+from modified_curriculum_classes.rollout_ops import (
     standardize_fields,
     synchronous_parallel_sample,
 )
