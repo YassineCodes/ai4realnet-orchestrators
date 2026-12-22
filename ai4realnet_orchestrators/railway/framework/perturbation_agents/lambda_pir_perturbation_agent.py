@@ -26,6 +26,7 @@ from perturbation_agents.utils import (
     corrupt_obs_dict,
     corrupt_node,
     disruption_reward,
+    finite_or_zero,
 )
 
 from perturbation_agents.attack_space import attack_actions
@@ -206,8 +207,7 @@ class LambdaPIRPerturbationAgent(BasePerturbationAgent):
             return 0.0
 
         def safe(attr):
-            v = getattr(node, attr, 0.0)
-            return 0.0 if not np.isfinite(v) else float(v)
+            return finite_or_zero(getattr(node, attr, 0.0))
 
         score = 0.0
         if ctype == "conflict":

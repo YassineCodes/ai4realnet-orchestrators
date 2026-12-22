@@ -1,3 +1,5 @@
 # additional requirements for running tests
 pytest-mockito==0.0.4
+# InOrder (test_orchestrator.py)
+mockito>=2
 testcontainers==4.9.1

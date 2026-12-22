@@ -3,12 +3,13 @@ import logging
 import os
 from collections import defaultdict
 from pathlib import Path
+from typing import Tuple
 
 import numpy as np
 from flatland.envs.step_utils.states import TrainState
 from flatland.trajectories.trajectories import Trajectory
 
-from ai4realnet_orchestrators.railway.abstract_test_runner_railway import AbtractTestRunnerRailway
+from ai4realnet_orchestrators.railway.abstract_test_runner_railway import AbtractTestRunnerRailway, SNAPSHOT_INTERVAL
 
 DATA_VOLUME_MOUNTPATH = os.environ.get("DATA_VOLUME_MOUNTPATH", "/app/data")
 SCENARIOS_VOLUME_MOUNTPATH = os.environ.get("SCENARIOS_VOLUME_MOUNTPATH", "/app/scenarios")
@@ -32,7 +33,8 @@ class TestRunner_KPI_NF_045_Railway(AbtractTestRunnerRailway):
       "--malfunction-interval", "-1",
       "--effects-generator-pkg", "flatland.core.effects_generator", "--effects-generator-cls", "EffectsGenerator",
       "--ep-id", scenario_id,
-      "--env-path", f"{SCENARIOS_VOLUME_MOUNTPATH}/{env_path}"
+      "--env-path", f"{SCENARIOS_VOLUME_MOUNTPATH}/{env_path}",
+      "--snapshot-interval", SNAPSHOT_INTERVAL,
     ]
     self.exec(generate_policy_args_no_malfunction, scenario_id, submission_id, f"{submission_id}/{self.test_id}/{scenario_id}/no_malfunction")
 
@@ -53,7 +55,7 @@ class TestRunner_KPI_NF_045_Railway(AbtractTestRunnerRailway):
       "--effects-generator-kwargs", "condition_cls", "on_map_state_condition",
       "--ep-id", scenario_id,
       "--env-path", f"{SCENARIOS_VOLUME_MOUNTPATH}/{env_path}",
-      "--snapshot-interval", "10",
+      "--snapshot-interval", SNAPSHOT_INTERVAL,
     ]
     self.exec(generate_policy_args_one_malfunction, scenario_id, submission_id, f"{submission_id}/{self.test_id}/{scenario_id}/with_malfunction")
 
@@ -109,13 +111,13 @@ class TestRunner_KPI_NF_045_Railway(AbtractTestRunnerRailway):
     success_rate_1 = trajectory_no_malfunction.trains_arrived.iloc[0]["success_rate"]
     logger.info(f"success rate no malfunction: {success_rate_1}")
     success_rate_2 = trajectory_with_malfunction.trains_arrived.iloc[0]["success_rate"]
-    logger.info(f"success rate no malfunction: {success_rate_2}")
+    logger.info(f"success rate with malfunction: {success_rate_2}")
 
-    punctuality_1 = mean_punctuality_aggregator(punctuality_tuples_with_malfunction)
+    punctuality_1 = mean_punctuality_aggregator(punctuality_tuples_no_malfunction)
     logger.info(f"punctuality no malfunction: {punctuality_1}")
 
     punctuality_2 = mean_punctuality_aggregator(punctuality_tuples_with_malfunction)
-    logger.info(f"punctuality no malfunction: {punctuality_2}")
+    logger.info(f"punctuality with malfunction: {punctuality_2}")
 
     self.upload_and_empty_local(submission_id=submission_id, scenario_id=scenario_id)
 
@@ -128,8 +130,8 @@ class TestRunner_KPI_NF_045_Railway(AbtractTestRunnerRailway):
     }
 
   @staticmethod
-  def load_scenario_data(scenario_id: str) -> str:
-    return {
+  def load_scenario_data(scenario_id: str) -> Tuple[str, int]:
+    return tuple({
       'f84dcf0c-4bde-460b-9139-ea76e3694267': ['Test_00/Level_1.pkl', 22],
       '30286226-29a3-4aa6-8243-562b88967d76': ['Test_00/Level_4.pkl', 38],
       'ab2b11c8-66f4-47c3-9cd3-f765eb772dc7': ['Test_00/Level_7.pkl', 13],
@@ -180,7 +182,7 @@ class TestRunner_KPI_NF_045_Railway(AbtractTestRunnerRailway):
       'c7864f2d-ae67-42a9-bddb-59b6933b0c1c': ['Test_14/Level_2.pkl', 264],
       '87e0d07c-cd5f-4506-b112-619d298ce924': ['Test_14/Level_5.pkl', 293],
       '97bbc19c-de0c-4deb-838d-5675d9525eb8': ['Test_14/Level_8.pkl', 258]
-    }[scenario_id]
+    }[scenario_id])
 
 
 def mean_punctuality_aggregator(scores):

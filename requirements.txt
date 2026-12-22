@@ -8,4 +8,4 @@ requests-oauthlib >=2.0.0
 celery==5.5.2
 # DEPENDENCY SWITCH:
 #git+https://github.com/flatland-association/flatland-benchmarks.git@feature/integration-api-changes#subdirectory=fab-clientlib
-fab-clientlib==0.13.1
+fab-clientlib==0.19.2

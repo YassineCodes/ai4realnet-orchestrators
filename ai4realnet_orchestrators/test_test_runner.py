@@ -22,3 +22,19 @@ def test_test_runner_run():
                        (scenario1_id, "key_2", "value_2"),
                        (scenario2_id, "key_1", "value_1"),
                        (scenario2_id, "key_2", "value_2"), ]
+
+
+def test_test_runner_run_restricted():
+    scenario1_id = str(uuid.uuid4())
+    scenario2_id = str(uuid.uuid4())
+    test_runner = DummyTestRunner(test_id=str(uuid.uuid4()), scenario_ids=[scenario1_id, scenario2_id])
+    results = test_runner.run(scenario_ids=[scenario2_id])
+    assert results == [(scenario2_id, "key_1", "value_1"),
+                       (scenario2_id, "key_2", "value_2"), ]
+    # the runner's own scenarios stay untouched for later submissions
+    assert test_runner.scenario_ids == [scenario1_id, scenario2_id]
+
+
+def test_test_runner_run_empty_restriction_runs_nothing():
+    test_runner = DummyTestRunner(test_id=str(uuid.uuid4()), scenario_ids=[str(uuid.uuid4())])
+    assert test_runner.run(scenario_ids=[]) == []

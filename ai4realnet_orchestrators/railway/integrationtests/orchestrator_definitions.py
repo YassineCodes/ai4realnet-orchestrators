@@ -27,7 +27,7 @@ railway_orchestrator = Orchestrator(
     # KPI-AF-051: AI-Agent Scalability Testing (Railway)
     "b2e91a79-1390-414f-bf5d-8a6fd93c6080": TestRunner_KPI_AF_051_Railway(
       test_id="b2e91a79-1390-414f-bf5d-8a6fd93c6080", scenario_ids=[
-        'bb6302f1-0dc2-43ed-976b-4e5d3126006a', 'f84dcf0c-4bde-460b-9139-ea76e3694267',
+        '1f2b1af1-dc36-49ae-9322-e61656951545', 'ab95689d-7f9f-470f-b592-605aabac27a2',
       ],
       benchmark_id="16706c82-75df-4969-932d-a7f5c941eca2"
     ),

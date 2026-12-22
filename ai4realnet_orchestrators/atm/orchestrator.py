@@ -288,4 +288,5 @@ def orchestrator(self, submission_data_url: str, tests: list[str] = None, **kwar
         submission_id=submission_id,
         submission_data_url=submission_data_url,
         tests=tests,
+        scenario_ids=kwargs.get("scenario_ids"),
     )

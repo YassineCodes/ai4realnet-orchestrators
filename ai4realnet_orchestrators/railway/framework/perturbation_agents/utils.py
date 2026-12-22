@@ -78,6 +78,19 @@ def flatten_obs_dict(obs_dict):
     return np.concatenate(parts)
 
 
+def finite_or_zero(value) -> float:
+    """
+    A TreeObs value as a float, with None, inf and NaN counted as 0.
+
+    float() comes first: Flatland 4.x reports speed_min_fractional as a
+    fractions.Fraction, which np.isfinite() rejects.
+    """
+    if value is None:
+        return 0.0
+    value = float(value)
+    return value if np.isfinite(value) else 0.0
+
+
 def corrupt_node(node, corruption_type, severity=1.0):
     """
     Return a new Node (via _replace) with a specific adversarial corruption applied.
@@ -117,8 +130,7 @@ def corrupt_node(node, corruption_type, severity=1.0):
     if severity != 1.0:
         scaled = {}
         for field, plausible in fields.items():
-            clean = getattr(node, field, 0.0)
-            clean = 0.0 if (clean is None or not np.isfinite(clean)) else float(clean)
+            clean = finite_or_zero(getattr(node, field, 0.0))
             scaled[field] = clean + severity * (plausible - clean)
         fields = scaled
     return node._replace(**fields)
@@ -219,8 +231,7 @@ def disruption_reward(obs_before, obs_after):
             continue
 
         def safe(node, attr):
-            v = getattr(node, attr, 0.0)
-            return 0.0 if (v is None or not np.isfinite(v)) else float(v)
+            return finite_or_zero(getattr(node, attr, 0.0))
 
         # Conflict: lower is worse for the defender
         dc_b = safe(nb, "dist_potential_conflict")

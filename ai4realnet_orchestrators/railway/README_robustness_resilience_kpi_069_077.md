@@ -714,6 +714,18 @@ Two submission formats are accepted:
 
 **Docker submissions are not supported for these KPIs.** The other railway KPIs (`KPI-PF-026`, `KPI-NF-045`) drive containerised policies via `flatland-trajectory-generate-from-policy`, which replays a finished trajectory. These KPIs perturb the agent's observation at every step and therefore require in-process inference.
 
+Any class a pickle refers to must be importable in the evaluator image (see below).
+
+### Where a submission is evaluated
+
+Loading a submission runs any code it carries: `pickle.load` of a `.pkl`, `agent.pkl` or `spaces_config.pkl`, `torch.load` of the checkpoint, and maze's `Factory.instantiate` of `training_config.yaml` (any `_target_`). The orchestrator therefore never loads it itself. It only downloads the file and runs the whole evaluation, all attackers and the metrics, in a separate container started from `ROBUSTNESS_EVALUATOR_IMAGE`, with `robustness_eval.py` as the entry point:
+
+- no network, read-only filesystem except a tmpfs `/tmp`, no capabilities, `no-new-privileges`, user `65534`, memory, CPU and process limits, and a timeout;
+- no environment variables from the orchestrator (no S3 or FAB credentials, no broker URL), no volumes, no Docker socket;
+- the submission goes in on stdin, and the 10 metric values come back as JSON on stdout. The orchestrator parses them as plain JSON and accepts only the 10 metric keys, each a finite number.
+
+The metrics are computed in the same process as the submission, so a submission could still report values of its own choosing; the container keeps it away from everything else. Without `ROBUSTNESS_EVALUATOR_IMAGE` the evaluation fails. `ROBUSTNESS_EVALUATE_IN_PROCESS=true` loads the submission in the orchestrator instead: for trusted submissions only. The local runner always evaluates in-process.
+
 ### Reference agent (`framework/agent.zip`)
 
 A trained maze-flatland behavioural-cloning policy ships with the framework, following the same convention as `power_grid/framework/agent.zip`:
@@ -788,6 +800,8 @@ result = run_scenario(
 )
 # Returns: {"primary": 0.08}  # 8% vulnerability
 ```
+
+The orchestrator needs `ROBUSTNESS_EVALUATOR_IMAGE`: the image of `evaluator/Dockerfile`, published for every commit on `main` as `ghcr.io/flatland-association/ai4realnet-railway-evaluator:<commit SHA>`, of the same commit as the orchestrator. See the main README for how to set it and for the other settings.
 
 ---
 

@@ -6,13 +6,8 @@ from typing import List
 
 from flatland.trajectories.trajectories import Trajectory
 
-from ai4realnet_orchestrators.fab_exec_utils import exec_with_logging
 from ai4realnet_orchestrators.railway.abstract_test_runner_railway import AbtractTestRunnerRailway
 from ai4realnet_orchestrators.railway.test_runner_kpi_pf_026_railway import mean_punctuality_aggregator
-
-DATA_VOLUME = os.environ.get("DATA_VOLUME")
-SCENARIOS_VOLUME = os.environ.get("SCENARIOS_VOLUME")
-SUDO = os.environ.get("SUDO", "true").lower() == "true"
 
 DATA_VOLUME_MOUNTPATH = os.environ.get("DATA_VOLUME_MOUNTPATH", "/app/data")
 SCENARIOS_VOLUME_MOUNTPATH = os.environ.get("SCENARIOS_VOLUME_MOUNTPATH", "/app/scenarios")
@@ -20,7 +15,8 @@ RAILWAY_ORCHESTRATOR_RUN_LOCAL = os.environ.get("RAILWAY_ORCHESTRATOR_RUN_LOCAL"
 
 # Fixed CPU budget for the timed container, so that every submission gets the same compute.
 CPUS = os.environ.get("KPI_AF_051_CPUS", "4")
-# Number of one-step start-up runs per scenario; the minimum is used, as timing noise only ever adds time.
+# Number of one-step start-up runs per scenario (the minimum is used, as timing noise only ever adds time),
+# and the most full runs per scenario while a full run is no longer than start-up.
 STARTUP_REPEATS = int(os.environ.get("KPI_AF_051_STARTUP_REPEATS", "3"))
 
 logger = logging.getLogger(__name__)
@@ -28,46 +24,17 @@ logger = logging.getLogger(__name__)
 
 # KPI-AF-051: AI-Agent Scalability Testing (Railway)
 class TestRunner_KPI_AF_051_Railway(AbtractTestRunnerRailway):
+  submission_cpus = CPUS
 
   def __init__(self, *args, **kwargs):
     super().__init__(*args, **kwargs)
     self._last_simulation_time = None
 
   def exec(self, generate_policy_args: List[str], scenario_id: str, submission_id: str, subdir: str):
-    """Override to time only the simulation, excluding Docker setup overhead."""
+    """Times only the simulation: in Docker the base class times the container run alone (with `submission_cpus`),
+    in-process this times the policy run."""
     if not RAILWAY_ORCHESTRATOR_RUN_LOCAL:
-      if not DATA_VOLUME or not SCENARIOS_VOLUME:
-        raise RuntimeError("DATA_VOLUME and SCENARIOS_VOLUME must be set when running via Docker")
-      # Setup (not timed): mkdir, chmod, pull
-      args = ["docker", "run", "--rm", "-v", f"{DATA_VOLUME}:/vol", "alpine:latest", "mkdir", "-p", f"/vol/{subdir}"]
-      exec_with_logging(args if not SUDO else ["sudo"] + args)
-      args = ["docker", "run", "--rm", "-v", f"{DATA_VOLUME}:/vol", "alpine:latest", "chmod", "-R", "a=rwx",
-              f"/vol/{submission_id}/{self.test_id}/{scenario_id}"]
-      exec_with_logging(args if not SUDO else ["sudo"] + args)
-      args = ["docker", "pull", self.submission_data_url, ]
-      exec_with_logging(args if not SUDO else ["sudo"] + args)
-
-      # Simulation (timed)
-      args = [
-               "docker", "run",
-               "--rm",
-               f"--cpus={CPUS}",
-               "-v", f"{DATA_VOLUME}:{DATA_VOLUME_MOUNTPATH}",
-               "-v", f"{SCENARIOS_VOLUME}:{SCENARIOS_VOLUME_MOUNTPATH}",
-               "--security-opt=no-new-privileges",
-               "-e", "PYTHONUNBUFFERED=1",
-               "-e", "OAUTHLIB_INSECURE_TRANSPORT=1",
-               self.submission_data_url,
-               "flatland-trajectory-generate-from-policy",
-             ] + generate_policy_args
-      start = time.perf_counter()
-      exec_with_logging(args if not SUDO else ["sudo"] + args, log_level_stdout=logging.DEBUG)
-      self._last_simulation_time = time.perf_counter() - start
-
-      # Cleanup (not timed)
-      args = ["docker", "run", "--rm", "-v", f"{DATA_VOLUME}:/vol", "alpine:latest", "chmod", "-R", "a=rwx",
-              f"/vol/{submission_id}/{self.test_id}/{scenario_id}"]
-      exec_with_logging(args if not SUDO else ["sudo"] + args)
+      super().exec(generate_policy_args, scenario_id, submission_id, subdir)
     else:
       from flatland.trajectories.policy_runner import generate_trajectory_from_policy
       Path(f"{DATA_VOLUME_MOUNTPATH}/{subdir}").mkdir(parents=True, exist_ok=True)
@@ -102,16 +69,25 @@ class TestRunner_KPI_AF_051_Railway(AbtractTestRunnerRailway):
     logger.info(f"startup_seconds: {startup_seconds}")
 
     # Start-up and full run are separate executions, so on short scenarios noise can make the full run no longer than start-up; retry then.
-    # Each retry needs its own (empty) data dir, as flatland appends to an existing trajectory.
+    # Each retry needs its own (empty) data dir, as flatland appends to an existing trajectory. Every run gets a sibling
+    # folder of its own, so no run's container sees another run's output.
     for k in range(STARTUP_REPEATS):
-      run_subdir = subdir if k == 0 else f"{subdir}/retry_{k}"
+      run_subdir = f"{subdir}/full" if k == 0 else f"{subdir}/retry_{k}"
       self.exec(["--data-dir", f"{DATA_VOLUME_MOUNTPATH}/{run_subdir}"] + generate_policy_args, scenario_id, submission_id, run_subdir)
       total_time_seconds = self._last_simulation_time
       logger.info(f"total_time_seconds: {total_time_seconds}")
       if total_time_seconds > startup_seconds:
         break
     else:
-      raise RuntimeError(f"full run ({total_time_seconds:.3f} s) not longer than start-up ({startup_seconds:.3f} s), timing is invalid")
+      # Still no longer than start-up: the step loop takes less than the container start varies by (small scenarios, busy host),
+      # i.e. it is below what this measurement resolves. Report that variation (the spread of the start-up runs) as an upper
+      # bound of the step loop. Not failing the submission: a missing scenario score would make FAB's MEAN over the scenarios,
+      # i.e. the whole test score, empty. Not 0 either: that is the best possible score, for a run that was not timed.
+      # Punctuality and success rate are unaffected.
+      startup_spread_seconds = max(startup_times) - min(startup_times)
+      logger.warning(f"full run ({total_time_seconds:.3f} s) not longer than start-up ({startup_seconds:.3f} s) after {STARTUP_REPEATS} full runs: "
+                     f"time per step is below measurement resolution, reporting the start-up spread ({startup_spread_seconds:.3f} s) as upper bound")
+      total_time_seconds = startup_seconds + startup_spread_seconds
 
     trajectory = Trajectory.load_existing(data_dir=Path(f"{DATA_VOLUME_MOUNTPATH}/{run_subdir}"), ep_id=scenario_id)
     num_agents = trajectory.trains_rewards_dones_infos["agent_id"].max() + 1
@@ -147,80 +123,80 @@ class TestRunner_KPI_AF_051_Railway(AbtractTestRunnerRailway):
     """
     return {
       # Test_00: 2 cities, 7 agents, 30x30
-      "bb6302f1-0dc2-43ed-976b-4e5d3126006a": ["Test_00/Level_0.pkl", {'n_cities': 2, 'n_agents': 7}],
-      "f84dcf0c-4bde-460b-9139-ea76e3694267": ["Test_00/Level_1.pkl", {'n_cities': 2, 'n_agents': 7}],
-      "89ea38d1-e42e-430e-8a72-f426f1cc0be7": ["Test_00/Level_2.pkl", {'n_cities': 2, 'n_agents': 7}],
-      "ac3d32bf-2694-4405-953b-01849e7923ef": ["Test_00/Level_3.pkl", {'n_cities': 2, 'n_agents': 7}],
-      "30286226-29a3-4aa6-8243-562b88967d76": ["Test_00/Level_4.pkl", {'n_cities': 2, 'n_agents': 7}],
-      "18276866-5a94-412b-b09c-9cac2ca5add0": ["Test_00/Level_5.pkl", {'n_cities': 2, 'n_agents': 7}],
-      "02e163b8-d8a3-44cb-9fb0-65501dfa35b7": ["Test_00/Level_6.pkl", {'n_cities': 2, 'n_agents': 7}],
-      "ab2b11c8-66f4-47c3-9cd3-f765eb772dc7": ["Test_00/Level_7.pkl", {'n_cities': 2, 'n_agents': 7}],
-      "f3ae4180-86f3-409a-a51e-c1deb7e005cd": ["Test_00/Level_8.pkl", {'n_cities': 2, 'n_agents': 7}],
-      "7a3ae3eb-b783-44a3-80d4-aa9cb0bd55fb": ["Test_00/Level_9.pkl", {'n_cities': 2, 'n_agents': 7}],
+      "1f2b1af1-dc36-49ae-9322-e61656951545": ["Test_00/Level_0.pkl", {'n_cities': 2, 'n_agents': 7}],
+      "ab95689d-7f9f-470f-b592-605aabac27a2": ["Test_00/Level_1.pkl", {'n_cities': 2, 'n_agents': 7}],
+      "d583896e-302a-4aaf-81d7-1bbd4fe7e21d": ["Test_00/Level_2.pkl", {'n_cities': 2, 'n_agents': 7}],
+      "2a151c85-ba4c-4c0e-b13d-afa632b538ae": ["Test_00/Level_3.pkl", {'n_cities': 2, 'n_agents': 7}],
+      "ebf91e6d-2dc7-49a8-b351-ddd6586e02af": ["Test_00/Level_4.pkl", {'n_cities': 2, 'n_agents': 7}],
+      "e32e5da2-31b3-48e9-aab3-b9e8625099a8": ["Test_00/Level_5.pkl", {'n_cities': 2, 'n_agents': 7}],
+      "3ac4a16d-d32d-4e94-9b28-2442efa8f687": ["Test_00/Level_6.pkl", {'n_cities': 2, 'n_agents': 7}],
+      "ce11f977-4e42-48ad-9500-bea236878cf3": ["Test_00/Level_7.pkl", {'n_cities': 2, 'n_agents': 7}],
+      "65a0fef9-1b8f-4fce-993b-6e0446365367": ["Test_00/Level_8.pkl", {'n_cities': 2, 'n_agents': 7}],
+      "1dd34bd4-68a5-4655-853d-da444d3fdfdc": ["Test_00/Level_9.pkl", {'n_cities': 2, 'n_agents': 7}],
       # Test_01: 2 cities, 7 agents, 30x30
-      "cff75f1a-8ea2-4f1d-b516-60dd0d625fe1": ["Test_01/Level_0.pkl", {'n_cities': 2, 'n_agents': 7}],
-      "aa4fd74f-4680-405b-a184-c9392f9218e3": ["Test_01/Level_1.pkl", {'n_cities': 2, 'n_agents': 7}],
-      "01a82553-8d2c-4f84-94df-ccb9f3250734": ["Test_01/Level_2.pkl", {'n_cities': 2, 'n_agents': 7}],
-      "70316412-5480-44ca-9c2b-c51426b0390e": ["Test_01/Level_3.pkl", {'n_cities': 2, 'n_agents': 7}],
-      "60a6acda-9a1a-4a0a-8c04-75de02304713": ["Test_01/Level_4.pkl", {'n_cities': 2, 'n_agents': 7}],
-      "db614cef-8b86-467d-a638-64c25a91ec78": ["Test_01/Level_5.pkl", {'n_cities': 2, 'n_agents': 7}],
-      "43b053bb-5e9b-4538-a490-fee839344203": ["Test_01/Level_6.pkl", {'n_cities': 2, 'n_agents': 7}],
-      "e01032e4-2047-455a-a329-175a40a8de24": ["Test_01/Level_7.pkl", {'n_cities': 2, 'n_agents': 7}],
-      "3b68eeb2-96f6-4a87-8a2f-5decaf3cb3f0": ["Test_01/Level_8.pkl", {'n_cities': 2, 'n_agents': 7}],
-      "fdd89c15-3f8d-4381-9cd7-e8b773d06997": ["Test_01/Level_9.pkl", {'n_cities': 2, 'n_agents': 7}],
+      "c602ca49-e3b6-4839-9759-7c575bf3b4c6": ["Test_01/Level_0.pkl", {'n_cities': 2, 'n_agents': 7}],
+      "ae501ff1-a909-47a6-972b-7dcdcc1e4727": ["Test_01/Level_1.pkl", {'n_cities': 2, 'n_agents': 7}],
+      "ecbcd8a1-a55d-4bb8-b939-534da5610817": ["Test_01/Level_2.pkl", {'n_cities': 2, 'n_agents': 7}],
+      "6d2d0ac8-ca32-41f0-a68d-5f14c8df3a43": ["Test_01/Level_3.pkl", {'n_cities': 2, 'n_agents': 7}],
+      "4e76e857-4553-44ec-9401-6aa1ab807f04": ["Test_01/Level_4.pkl", {'n_cities': 2, 'n_agents': 7}],
+      "27b755ea-b2eb-4202-b347-6884d7eb5b17": ["Test_01/Level_5.pkl", {'n_cities': 2, 'n_agents': 7}],
+      "f537d900-705b-40a6-b0f8-d087d85b8e49": ["Test_01/Level_6.pkl", {'n_cities': 2, 'n_agents': 7}],
+      "ff34748f-e153-43fc-a307-7fbc7797e38d": ["Test_01/Level_7.pkl", {'n_cities': 2, 'n_agents': 7}],
+      "62e0ca85-b215-4b0c-8d71-d84c73b8964e": ["Test_01/Level_8.pkl", {'n_cities': 2, 'n_agents': 7}],
+      "74269915-0807-404a-8e30-9246d78cfbc1": ["Test_01/Level_9.pkl", {'n_cities': 2, 'n_agents': 7}],
       # Test_02: 3 cities, 20 agents, 30x30
-      "1d8f2bda-38a4-41de-a614-291b9e4697e4": ["Test_02/Level_0.pkl", {'n_cities': 3, 'n_agents': 20}],
-      "7277b987-4cc2-4cb5-a308-bb226c832747": ["Test_02/Level_1.pkl", {'n_cities': 3, 'n_agents': 20}],
-      "62e20486-eb7f-49d9-a9dc-7aa00fdfefb0": ["Test_02/Level_2.pkl", {'n_cities': 3, 'n_agents': 20}],
-      "ae7a8233-8a80-496a-a2b3-0afd9a28ebe6": ["Test_02/Level_3.pkl", {'n_cities': 3, 'n_agents': 20}],
-      "2b4b92d2-6871-4c20-ad58-11dc51718379": ["Test_02/Level_4.pkl", {'n_cities': 3, 'n_agents': 20}],
-      "86f360de-8c4d-44d0-b089-3259a91dc3ea": ["Test_02/Level_5.pkl", {'n_cities': 3, 'n_agents': 20}],
-      "f4b1aaeb-a498-428e-8f8f-2ed07aee0641": ["Test_02/Level_6.pkl", {'n_cities': 3, 'n_agents': 20}],
-      "e5968696-5497-496b-8fe4-f40a837f7129": ["Test_02/Level_7.pkl", {'n_cities': 3, 'n_agents': 20}],
-      "dec5cd4e-10b7-4a7e-a803-10e50badaaf5": ["Test_02/Level_8.pkl", {'n_cities': 3, 'n_agents': 20}],
-      "139b31bd-22e4-495c-8e21-5e6e34cd5a20": ["Test_02/Level_9.pkl", {'n_cities': 3, 'n_agents': 20}],
+      "7654d2e0-0cdd-4979-a2a4-86e78294f845": ["Test_02/Level_0.pkl", {'n_cities': 3, 'n_agents': 20}],
+      "62fc1b72-585d-4404-9e0c-714064b8e57c": ["Test_02/Level_1.pkl", {'n_cities': 3, 'n_agents': 20}],
+      "017d0427-7f7a-4313-8447-dc0d96d7545f": ["Test_02/Level_2.pkl", {'n_cities': 3, 'n_agents': 20}],
+      "8467e5b8-6a6e-40bb-bf41-a7e57bebdcab": ["Test_02/Level_3.pkl", {'n_cities': 3, 'n_agents': 20}],
+      "a02b4ce9-8a48-40f8-8218-52f13e884e8b": ["Test_02/Level_4.pkl", {'n_cities': 3, 'n_agents': 20}],
+      "f76eaff0-55ee-4a28-a84f-7ec76a92a0f8": ["Test_02/Level_5.pkl", {'n_cities': 3, 'n_agents': 20}],
+      "28d075d1-16a9-4257-aa17-51e2be3b8241": ["Test_02/Level_6.pkl", {'n_cities': 3, 'n_agents': 20}],
+      "59abf56e-b2b4-4870-8af4-0224d16b96a4": ["Test_02/Level_7.pkl", {'n_cities': 3, 'n_agents': 20}],
+      "efc02b03-cf88-477a-bf01-ae9043b45d6c": ["Test_02/Level_8.pkl", {'n_cities': 3, 'n_agents': 20}],
+      "a061a1f6-8269-4f35-9093-525be03fc7fe": ["Test_02/Level_9.pkl", {'n_cities': 3, 'n_agents': 20}],
       # Test_03: 3 cities, 50 agents, 30x35
-      "9b603e03-3e2e-4366-8127-96307d3b2ce1": ["Test_03/Level_0.pkl", {'n_cities': 3, 'n_agents': 50}],
-      "54601145-edd9-469f-8180-245e26dff069": ["Test_03/Level_1.pkl", {'n_cities': 3, 'n_agents': 50}],
-      "34fa69f7-e0f7-4fd4-adf0-2ed8a47d6abc": ["Test_03/Level_2.pkl", {'n_cities': 3, 'n_agents': 50}],
-      "51081d92-2ff1-40a4-b557-38215c125051": ["Test_03/Level_3.pkl", {'n_cities': 3, 'n_agents': 50}],
-      "fef8ec79-80da-4039-9484-6ec49a29263e": ["Test_03/Level_4.pkl", {'n_cities': 3, 'n_agents': 50}],
-      "d9d80121-bf6c-41ee-bc18-dade0e853ada": ["Test_03/Level_5.pkl", {'n_cities': 3, 'n_agents': 50}],
-      "5832961b-942f-4d33-8614-c6dd4861ef46": ["Test_03/Level_6.pkl", {'n_cities': 3, 'n_agents': 50}],
-      "e44e2b83-ad54-4e9c-a2ea-c23c1a249c54": ["Test_03/Level_7.pkl", {'n_cities': 3, 'n_agents': 50}],
-      "8ca33f45-3839-4ccc-aa88-146b41fee9f3": ["Test_03/Level_8.pkl", {'n_cities': 3, 'n_agents': 50}],
-      "e15fa3d0-0da3-4513-a5bd-6082806039a3": ["Test_03/Level_9.pkl", {'n_cities': 3, 'n_agents': 50}],
+      "829f1344-b859-496c-bd9e-bd03b8c67608": ["Test_03/Level_0.pkl", {'n_cities': 3, 'n_agents': 50}],
+      "891561ca-b60f-48d6-be38-6a79cf8bcda5": ["Test_03/Level_1.pkl", {'n_cities': 3, 'n_agents': 50}],
+      "339be7cc-4b9e-4f0d-92e3-cb650126b3bf": ["Test_03/Level_2.pkl", {'n_cities': 3, 'n_agents': 50}],
+      "a31080a1-2657-462a-9fce-538a2755488e": ["Test_03/Level_3.pkl", {'n_cities': 3, 'n_agents': 50}],
+      "a06fb1c9-f472-41e3-af2e-8838756de1c3": ["Test_03/Level_4.pkl", {'n_cities': 3, 'n_agents': 50}],
+      "1623a323-d23c-406b-a3a5-7e1cdeb8c86d": ["Test_03/Level_5.pkl", {'n_cities': 3, 'n_agents': 50}],
+      "31c93f7e-0c93-4f62-a068-1aca9f09cde3": ["Test_03/Level_6.pkl", {'n_cities': 3, 'n_agents': 50}],
+      "89cf8105-912a-4767-9853-d52150dafdf8": ["Test_03/Level_7.pkl", {'n_cities': 3, 'n_agents': 50}],
+      "981ae2c6-9a6e-4a15-b724-c057fcf687f6": ["Test_03/Level_8.pkl", {'n_cities': 3, 'n_agents': 50}],
+      "0f823c46-1827-41f2-ad35-cfc08b3f8128": ["Test_03/Level_9.pkl", {'n_cities': 3, 'n_agents': 50}],
       # Test_04: 5 cities, 80 agents, 35x30
-      "e28dc7e5-03ae-4687-ba37-c7ed5914c901": ["Test_04/Level_0.pkl", {'n_cities': 5, 'n_agents': 80}],
-      "ef52b0f5-a147-4333-9817-fbd7e53143ee": ["Test_04/Level_1.pkl", {'n_cities': 5, 'n_agents': 80}],
-      "45b93b12-57cc-40ff-b277-82de8ceaec32": ["Test_04/Level_2.pkl", {'n_cities': 5, 'n_agents': 80}],
-      "ae557fe8-2155-42b3-8d17-2e9de47dda4b": ["Test_04/Level_3.pkl", {'n_cities': 5, 'n_agents': 80}],
-      "3b2f7caf-2e32-4db9-8377-e01f50e436c2": ["Test_04/Level_4.pkl", {'n_cities': 5, 'n_agents': 80}],
-      "9ae1a2b5-fe89-4027-b1d8-8c3888862a5e": ["Test_04/Level_5.pkl", {'n_cities': 5, 'n_agents': 80}],
-      "9c221d41-fda7-409e-9ceb-a0f94018a92c": ["Test_04/Level_6.pkl", {'n_cities': 5, 'n_agents': 80}],
-      "7da98e75-8c84-4cfc-98f4-0fedf1aec08f": ["Test_04/Level_7.pkl", {'n_cities': 5, 'n_agents': 80}],
-      "7b42a1cc-ce70-4d9a-804f-ac9027a1ee48": ["Test_04/Level_8.pkl", {'n_cities': 5, 'n_agents': 80}],
-      "48caf228-64f6-4b03-ad20-5a34cf8dd2ee": ["Test_04/Level_9.pkl", {'n_cities': 5, 'n_agents': 80}],
+      "0579850c-d3b9-4e47-997d-cfb180a0f52b": ["Test_04/Level_0.pkl", {'n_cities': 5, 'n_agents': 80}],
+      "a7540207-ff49-42b3-b882-7dfcf3146411": ["Test_04/Level_1.pkl", {'n_cities': 5, 'n_agents': 80}],
+      "bf9bd611-88c5-412c-8872-56a43ea3c749": ["Test_04/Level_2.pkl", {'n_cities': 5, 'n_agents': 80}],
+      "b1c390a0-d77f-4bc0-8c9f-8bdfa0d96fb2": ["Test_04/Level_3.pkl", {'n_cities': 5, 'n_agents': 80}],
+      "b6e72d02-2262-41fa-98b8-360ae7f2466e": ["Test_04/Level_4.pkl", {'n_cities': 5, 'n_agents': 80}],
+      "054709be-a626-4e63-a4b5-27c4bc8be505": ["Test_04/Level_5.pkl", {'n_cities': 5, 'n_agents': 80}],
+      "567dba68-97c6-4dce-af70-78c8fa3e8a84": ["Test_04/Level_6.pkl", {'n_cities': 5, 'n_agents': 80}],
+      "1c9405bf-a569-4b14-9fa4-42be23d2dcb5": ["Test_04/Level_7.pkl", {'n_cities': 5, 'n_agents': 80}],
+      "4bd2769b-9474-4f5c-a087-fe5ad0aea817": ["Test_04/Level_8.pkl", {'n_cities': 5, 'n_agents': 80}],
+      "4e4d1309-6fc8-45a8-915d-bade70f85b88": ["Test_04/Level_9.pkl", {'n_cities': 5, 'n_agents': 80}],
       # Test_06: 9 cities, 80 agents, 40x60
-      "f262ffb3-86b9-4db8-8657-f4a96915cb83": ["Test_06/Level_0.pkl", {'n_cities': 9, 'n_agents': 80}],
-      "b022b575-103d-4ded-8da5-2e9a8f686da6": ["Test_06/Level_1.pkl", {'n_cities': 9, 'n_agents': 80}],
-      "ba5308f8-7e12-4c6e-8e4f-42f6280f537c": ["Test_06/Level_2.pkl", {'n_cities': 9, 'n_agents': 80}],
-      "fec35ca6-d093-4081-8cf1-2f3b8f445bed": ["Test_06/Level_3.pkl", {'n_cities': 9, 'n_agents': 80}],
-      "a410e586-219d-402f-9e34-6a1720ae46bc": ["Test_06/Level_4.pkl", {'n_cities': 9, 'n_agents': 80}],
-      "a82beae8-9b1a-4a00-bea2-4891b56f3014": ["Test_06/Level_5.pkl", {'n_cities': 9, 'n_agents': 80}],
-      "14a20672-ea9c-4205-961a-4f2a3585eea2": ["Test_06/Level_6.pkl", {'n_cities': 9, 'n_agents': 80}],
-      "e7f82820-1caf-4b4f-ae70-8ea4d95dcb0c": ["Test_06/Level_7.pkl", {'n_cities': 9, 'n_agents': 80}],
-      "989cc7e2-1d39-4334-8130-b704fd7c6c7b": ["Test_06/Level_8.pkl", {'n_cities': 9, 'n_agents': 80}],
-      "63b933c7-b63c-4ab7-b602-69aa5f91aec9": ["Test_06/Level_9.pkl", {'n_cities': 9, 'n_agents': 80}],
+      "1bda6bb5-e7ef-4131-9399-35baaa940d1f": ["Test_06/Level_0.pkl", {'n_cities': 9, 'n_agents': 80}],
+      "6fe496a7-2049-4277-983b-1db6c9732e2b": ["Test_06/Level_1.pkl", {'n_cities': 9, 'n_agents': 80}],
+      "6c832b5f-52ec-459f-a4ec-e16cc5a5e31a": ["Test_06/Level_2.pkl", {'n_cities': 9, 'n_agents': 80}],
+      "4bb5e407-cb10-47dc-b153-1294b17e3b82": ["Test_06/Level_3.pkl", {'n_cities': 9, 'n_agents': 80}],
+      "bd416fc0-e782-41f3-90a2-46b4a4b63eea": ["Test_06/Level_4.pkl", {'n_cities': 9, 'n_agents': 80}],
+      "477a5ee7-449e-462a-a95b-39c5f34b002a": ["Test_06/Level_5.pkl", {'n_cities': 9, 'n_agents': 80}],
+      "44d29d72-7858-420c-9e73-dffae37867c3": ["Test_06/Level_6.pkl", {'n_cities': 9, 'n_agents': 80}],
+      "b5fdf95e-df6f-4d7c-bebb-f6903da79d96": ["Test_06/Level_7.pkl", {'n_cities': 9, 'n_agents': 80}],
+      "bec7a4c3-75dc-4be2-b332-d5ebff8acef2": ["Test_06/Level_8.pkl", {'n_cities': 9, 'n_agents': 80}],
+      "bd590597-37a4-40f4-9af7-07a057726a74": ["Test_06/Level_9.pkl", {'n_cities': 9, 'n_agents': 80}],
       # Test_08: 17 cities, 80 agents, 60x60
-      "f185083b-3f74-4221-b5c8-7b2e561ae2e4": ["Test_08/Level_0.pkl", {'n_cities': 17, 'n_agents': 80}],
-      "dc4da56a-bf2d-4351-b280-d418736844de": ["Test_08/Level_1.pkl", {'n_cities': 17, 'n_agents': 80}],
-      "02183d8b-2328-4467-81e9-97afde5618c9": ["Test_08/Level_2.pkl", {'n_cities': 17, 'n_agents': 80}],
-      "d85cbc22-951e-4926-94f9-9c7a703b54eb": ["Test_08/Level_3.pkl", {'n_cities': 17, 'n_agents': 80}],
-      "d4b12805-017e-46d9-8fe7-220569a21477": ["Test_08/Level_4.pkl", {'n_cities': 17, 'n_agents': 80}],
-      "2f5a8e75-521e-4398-bfd2-e7ff7c9e0be4": ["Test_08/Level_5.pkl", {'n_cities': 17, 'n_agents': 80}],
-      "701c5b31-06d0-4e54-82b9-08e1612f1042": ["Test_08/Level_6.pkl", {'n_cities': 17, 'n_agents': 80}],
-      "6acbd77e-18a8-41c9-af81-1ff0ac1a9b0f": ["Test_08/Level_7.pkl", {'n_cities': 17, 'n_agents': 80}],
-      "20ef1912-26a4-48c1-ad1b-f08c95b144e2": ["Test_08/Level_8.pkl", {'n_cities': 17, 'n_agents': 80}],
-      "890c8007-a763-4a94-86d5-28d8c11c573f": ["Test_08/Level_9.pkl", {'n_cities': 17, 'n_agents': 80}],
+      "aebaa657-2781-4038-83cf-63e8767c8501": ["Test_08/Level_0.pkl", {'n_cities': 17, 'n_agents': 80}],
+      "b10abc06-f883-4a22-b585-aecfe83ea182": ["Test_08/Level_1.pkl", {'n_cities': 17, 'n_agents': 80}],
+      "c4b15a03-f023-4448-8888-4020eb320124": ["Test_08/Level_2.pkl", {'n_cities': 17, 'n_agents': 80}],
+      "4477e970-d0e8-4510-8637-abb647a1861d": ["Test_08/Level_3.pkl", {'n_cities': 17, 'n_agents': 80}],
+      "2db0d7d8-9669-4040-a3bc-0974875cb4e6": ["Test_08/Level_4.pkl", {'n_cities': 17, 'n_agents': 80}],
+      "2407bb13-fdb3-4555-9caf-e4480802ebeb": ["Test_08/Level_5.pkl", {'n_cities': 17, 'n_agents': 80}],
+      "9f7fd103-4647-412c-8016-a43322067402": ["Test_08/Level_6.pkl", {'n_cities': 17, 'n_agents': 80}],
+      "e19be6a7-5bf4-4f0c-a0bc-33504b34a920": ["Test_08/Level_7.pkl", {'n_cities': 17, 'n_agents': 80}],
+      "f196b336-0e0b-4ab4-96f9-4a21c04a81ea": ["Test_08/Level_8.pkl", {'n_cities': 17, 'n_agents': 80}],
+      "743f0dbe-ecd4-47de-9dae-2ea8e4dca8ba": ["Test_08/Level_9.pkl", {'n_cities': 17, 'n_agents': 80}],
     }[scenario_id]

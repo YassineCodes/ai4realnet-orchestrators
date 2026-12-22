@@ -7,7 +7,7 @@ requires-python = ">=3.10"
 dependencies = [
     # orchestrator dependencies
     "celery==5.5.2",
-    "fab-clientlib==0.13.1",
+    "fab-clientlib==0.19.2",
     "oauthlib>=3.2.2",
     "urllib3>=2.1.0,<3.0.0",
     # transitive dependencies from fab-clientlib
@@ -24,6 +24,8 @@ dependencies = [
     "pandas>=1.0.3,<3",
     # attack framework dependencies
     "stable-baselines3>=2.8.0",
+    # XAI metrics dependencies
+    "quantus==0.6.0",
     # curriculum agent dependencies
     "curriculumagent @ git+https://github.com/FraunhoferIEE/curriculumagent.git@master",
     # expert agent + domain shift dependencies

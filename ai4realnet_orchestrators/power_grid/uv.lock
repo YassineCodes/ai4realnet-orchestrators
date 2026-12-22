@@ -1544,7 +1544,7 @@ dependencies = [
 
 [[package]]
 name = "fab-clientlib"
-version = "0.13.1"
+version = "0.19.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "lazy-imports" },
@@ -1553,9 +1553,9 @@ dependencies = [
     { name = "typing-extensions" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/d2/af/bbcc22e163231fba580afde86d153ed1d177c67fe8bdca627c86b2b62584/fab_clientlib-0.13.1.tar.gz", hash = "sha256:a8f717b9321628790e08e4aa25f982e6b7b23c6f463864074ac7492a6435c230", size = 43658, upload-time = "2025-09-17T15:08:02.165Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/e2/75/8e6588af8599c9c7b0963a852f6bb2fc1a3c110f40e6b4bdccc9632fa648/fab_clientlib-0.19.2.tar.gz", hash = "sha256:10eee647c0096070694c7d6445578e367ad5d7481068af78f9c98f1233833997", size = 47581, upload-time = "2026-06-09T05:47:28.13Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/33/61/21b2e31249eee414aed540681b228dee8afc4aff628ea3b7752bad2e62f3/fab_clientlib-0.13.1-py3-none-any.whl", hash = "sha256:b16889fe16d7e2cd33a6b9820f25e138712eeb3ed3a140a2c8ee54eb2f6eee6a", size = 98898, upload-time = "2025-09-17T15:08:00.753Z" },
+    { url = "https://files.pythonhosted.org/packages/c1/18/e745e7fb5b3e9573f2d4a583aa8aeabe925593deea5063a92b1e10baec56/fab_clientlib-0.19.2-py3-none-any.whl", hash = "sha256:3327b609797cc31e7e5089ea8a06f339e1af65da9c1a197abd46115c153dcf16", size = 113251, upload-time = "2026-06-09T05:47:26.966Z" },
 ]
 
 [[package]]
@@ -4479,7 +4479,7 @@ requires-dist = [
     { name = "domain-shift-kpis", git = "https://github.com/ainetus/T4.2_Domain_Shift_KPIs.git?rev=main" },
     { name = "expertagent", git = "https://github.com/ainetus/T2.1_deep_expert.git?rev=main" },
     { name = "expertop4grid", git = "https://github.com/Mleyliabadi/ExpertOp4Grid.git?rev=master" },
-    { name = "fab-clientlib", specifier = "==0.13.1" },
+    { name = "fab-clientlib", specifier = "==0.19.2" },
     { name = "grid2op", specifier = "==1.10.5" },
     { name = "lightsim2grid", specifier = "==0.10.3" },
     { name = "ljn-agent", git = "https://github.com/Mleyliabadi/l2rpn-2023-ljn-agent.git?rev=main" },

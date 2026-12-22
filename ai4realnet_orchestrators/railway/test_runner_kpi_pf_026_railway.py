@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 from flatland.trajectories.trajectories import Trajectory
 
-from ai4realnet_orchestrators.railway.abstract_test_runner_railway import AbtractTestRunnerRailway
+from ai4realnet_orchestrators.railway.abstract_test_runner_railway import AbtractTestRunnerRailway, SNAPSHOT_INTERVAL
 
 DATA_VOLUME_MOUNTPATH = os.environ.get("DATA_VOLUME_MOUNTPATH", "/app/data")
 SCENARIOS_VOLUME_MOUNTPATH = os.environ.get("SCENARIOS_VOLUME_MOUNTPATH", "/app/scenarios")
@@ -28,7 +28,7 @@ class TestRunner_KPI_PF_026_Railway(AbtractTestRunnerRailway):
       "--rewards-pkg", "flatland.envs.rewards", "--rewards-cls", "PunctualityRewards",
       "--ep-id", scenario_id,
       "--env-path", f"{SCENARIOS_VOLUME_MOUNTPATH}/{env_path}",
-      "--snapshot-interval", "10",
+      "--snapshot-interval", SNAPSHOT_INTERVAL,
     ]
     self.exec(generate_policy_args, scenario_id, submission_id, f"{submission_id}/{self.test_id}/{scenario_id}")
 

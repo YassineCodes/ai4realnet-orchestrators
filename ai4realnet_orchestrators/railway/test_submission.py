@@ -1,6 +1,7 @@
 import json
 import os
 from time import sleep
+from typing import Dict, Tuple
 from uuid import UUID
 
 import pytest
@@ -12,16 +13,13 @@ from fab_clientlib import DefaultApi, ApiClient, Configuration, SubmissionsPostR
 
 @pytest.mark.skip(reason="run manually")
 def test_get_submissions():
-  fab = _get_fab()
+  fab, _ = _get_fab()
   test_runner = _get_test_runner()
 
-  benchmark_id = test_runner.benchmark_id
-  submissions = fab.submissions_get(
-    benchmark_ids=[benchmark_id],
-    # submitted_by="service-account-ai4realnet-client-credentials"
-    submitted_by="9d63bdc9-8438-49e2-afc4-53d4de1bfcee"
-  )
-  _pretty_print(submissions)
+  # the submissions of the client's own service account (GET /submissions lists only published ones, of everyone)
+  for submission in fab.submissions_own_get().body:
+    if submission.benchmark_id == UUID(test_runner.benchmark_id):
+      _pretty_print(submission)
 
 
 @pytest.mark.skip(reason="run manually")
@@ -30,7 +28,7 @@ def test_submit(
   test="KPI-PF-026"  # Punctuality,
   # test="KPI-NF-045"# Network Impact Propagation,
 ):
-  fab = _get_fab()
+  fab, auth_headers = _get_fab()
   _pretty_print(fab.health_live_get())
   test_runner = _get_test_runner(test)
   benchmark_id = test_runner.benchmark_id
@@ -41,30 +39,33 @@ def test_submit(
       benchmark_id=benchmark_id,
       name=submission_name,
       # TODO use released version
-      submission_data_url="ghcr.io/flatland-association/flatland-baselines-deadlock-avoidance-heuristic:v4.2.6",
+      submission_data_url="ghcr.io/flatland-association/flatland-baselines-deadlock-avoidance-heuristic:v4.3.0-py3.12",
       test_ids=[test_id])
   )
 
   _pretty_print(submitted)
 
   submission_id = submitted.body.id
-  fab.results_submissions_submission_ids_get(submission_ids=[submission_id])
-  results = fab.results_submissions_submission_ids_get([submission_id])
+  results = fab.results_submissions_submission_ids_get(submission_ids=[submission_id], _headers=auth_headers)
   test_scorings = results.body[0].test_scorings[0]
   assert len(test_scorings.scorings) == 1
   test_scoring = test_scorings.scorings[0]
   print(test_scoring)
   while test_scoring.score is None:
     print(".")
-    fab.results_submissions_submission_ids_get(submission_ids=[submission_id])
-    results = fab.results_submissions_submission_ids_get([submission_id])
+    results = fab.results_submissions_submission_ids_get(submission_ids=[submission_id], _headers=auth_headers)
     test_scoring = results.body[0].test_scorings[0].scorings[0]
     # print(test_scoring)
     sleep(2)
   print("scored")
   print(test_scoring)
 
-  patched = fab.submissions_submission_ids_patch(submission_ids=[submission_id])
+  # needs fab-clientlib >= 0.19.2 (tried with 0.21.0); imported here, so collecting this module keeps working with 0.13.1
+  from fab_clientlib import SubmissionsSubmissionIdsPatchRequest
+  patched = fab.submissions_submission_ids_patch(
+    submission_ids=[submission_id],
+    submissions_submission_ids_patch_request=SubmissionsSubmissionIdsPatchRequest(published=True),
+  )
   _pretty_print(patched)
 
 
@@ -91,15 +92,19 @@ def _get_test_runner(label: str = "KPI-PF-026"):
     return railway_orchestrator.test_runners["b2e91a79-1390-414f-bf5d-8a6fd93c6080"]
 
 
-def _get_fab():
+def _get_fab() -> Tuple[DefaultApi, Dict[str, str]]:
+  """
+  A FAB client, and its token as headers for the GETs that need it passed explicitly: fab-clientlib <= 0.21.0 sends no
+  token on the results GETs, and the backend returns an unpublished submission's results only to its submitter and
+  admins.
+  """
   FAB_API_URL = os.environ.get("FAB_API_URL", "https://ai4realnet-int.flatland.cloud:8000")
   CLIENT_ID = os.environ.get("CLIENT_ID", 'ai4realnet-client-credentials')
   CLIENT_SECRET = os.environ.get("CLIENT_SECRET")
   TOKEN_URL = os.environ.get("TOKEN_URL", "https://keycloak.flatland.cloud/realms/flatland/protocol/openid-connect/token")
   token = backend_application_flow(CLIENT_ID, CLIENT_SECRET, TOKEN_URL)
-  print(token)
   fab = DefaultApi(ApiClient(configuration=Configuration(host=FAB_API_URL, access_token=token["access_token"])))
-  return fab
+  return fab, {"Authorization": f"Bearer {token['access_token']}"}
 
 
 # https://stackoverflow.com/questions/36588126/uuid-is-not-json-serializable

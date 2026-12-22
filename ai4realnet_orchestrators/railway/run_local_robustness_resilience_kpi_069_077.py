@@ -23,6 +23,8 @@ Agent formats accepted by --agent:
 
 Note:
     This bypasses Celery/RabbitMQ orchestration. For production, use FAB.
+    The file given with --agent is trusted for this run, so ROBUSTNESS_TRUSTED_SUBMISSION_DATA_URL_REGEX
+    need not be set: it is unpickled in this process, so only pass files you trust.
 
 Author: INESC TEC
 """
@@ -30,6 +32,7 @@ Author: INESC TEC
 import argparse
 import logging
 import os
+import re
 import sys
 import warnings
 
@@ -65,6 +68,7 @@ os.chdir(FRAMEWORK_DIR)
 # NOW we can import (paths are set up)
 # ============================================================
 
+import test_runner_robustness_resilience_kpi_069_077 as runner_module  # noqa: E402
 from test_runner_robustness_resilience_kpi_069_077 import (  # noqa: E402
     KPI_MAPPING,
     MultiAttackerRobustnessTestRunner,
@@ -141,6 +145,8 @@ def main():
     # OVERRIDE framework path and episode count for local testing
     runner.FRAMEWORK_PATH = FRAMEWORK_DIR
     runner.NUM_EPISODES = args.episodes
+    # A local agent is trusted: load it here rather than in the evaluator container.
+    runner.EVALUATE_IN_PROCESS = True
     runner.RESULTS_DIR = args.save_dir
     runner.BASELINE_DEFENDER = args.baseline
     if args.trains is not None:
@@ -168,6 +174,8 @@ def main():
         if not os.path.exists(agent_path):
             print("   -> file not found, aborting")
             return 1
+        # the developer's own file: trust exactly this path, whatever the environment says
+        runner_module.TRUSTED_SUBMISSION_DATA_URL_REGEX = re.compile(re.escape(agent_path))
     else:
         print(f"\n[AGENT] built-in baseline defender: {args.baseline}")
 

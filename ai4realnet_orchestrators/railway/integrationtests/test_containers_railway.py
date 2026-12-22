@@ -5,7 +5,7 @@ import subprocess
 import time
 import uuid
 from io import TextIOWrapper, BytesIO
-from typing import List, Optional
+from typing import Dict, List, Optional, Tuple
 
 import pytest
 from celery import Celery
@@ -55,7 +55,7 @@ def test_runner_kpi_pf_026_railway():
   task_queue_name = 'Railway'  # Celery: queue name = task name
   test_id = "98ceb866-5479-47e6-a735-81292de8ca65"  # Celery: passed in "tests" key of kwargs when Celery task is submitted
   # TODO use released version
-  submission_data_url = "ghcr.io/flatland-association/flatland-baselines-deadlock-avoidance-heuristic:v4.2.6"  # Celery: passed in "submission_data_url" key of kwargs when Celery task is submitted
+  submission_data_url = "ghcr.io/flatland-association/flatland-baselines-deadlock-avoidance-heuristic:v4.3.0-py3.12"  # Celery: passed in "submission_data_url" key of kwargs when Celery task is submitted
 
   def _verify_kpi_pf_026(test_results):
     assert len(test_results.body) == 1
@@ -140,11 +140,9 @@ def test_runner_kpi_nf_045_railway():
   benchmark_id = "4b0be731-8371-4e4e-a673-b630187b0bb8"
   task_queue_name = 'Railway'  # Celery: queue name = task name
   test_id = "e075d4a7-5cda-4d3c-83ac-69a0db1d74dd"  # Celery: passed in "tests" key of kwargs when Celery task is submitted
-  submission_data_url = "ghcr.io/flatland-association/flatland-baselines-deadlock-avoidance-heuristic:v4.2.6"  # Celery: passed in "submission_data_url" key of kwargs when Celery task is submitted
+  submission_data_url = "ghcr.io/flatland-association/flatland-baselines-deadlock-avoidance-heuristic:v4.3.0-py3.12"  # Celery: passed in "submission_data_url" key of kwargs when Celery task is submitted
 
   def _verify_kpi_nf_045(test_results):
-    tr = test_results.body[0]
-  
     assert len(test_results.body) == 1
     test_results = test_results.body[0]
 
@@ -163,7 +161,7 @@ def test_runner_kpi_nf_045_railway():
     assert test_results.scenario_scorings[1].scorings[1].field_key == "success_rate_1"
     assert test_results.scenario_scorings[1].scorings[1].score == 0.2
     assert test_results.scenario_scorings[1].scorings[2].field_key == "punctuality_1"
-    assert test_results.scenario_scorings[1].scorings[2].score == 0.31875
+    assert test_results.scenario_scorings[1].scorings[2].score == 0.45
     assert test_results.scenario_scorings[1].scorings[3].field_key == "success_rate_2"
     assert test_results.scenario_scorings[1].scorings[3].score == 0.125
     assert test_results.scenario_scorings[1].scorings[4].field_key == "punctuality_2"
@@ -190,15 +188,25 @@ def test_runner_kpi_nf_045_railway():
         assert any(k.startswith(f'{base}/{branch}/serialised_state/') for k in actual)
 
 
+def _fab_client() -> Tuple[DefaultApi, Dict[str, str]]:
+  """
+  A FAB client with a fresh token, and the token as headers for the GETs that need it passed explicitly:
+  fab-clientlib <= 0.21.0 sends no token on the results and statuses GETs, and the backend returns an unpublished
+  submission's results and full status history only to its submitter and admins.
+  """
+  token = backend_application_flow(
+    client_id='fab-client-credentials',
+    client_secret='top-secret',
+    token_url='http://localhost:8081/realms/flatland/protocol/openid-connect/token',
+  )
+  logger.info("FAB token fetched")
+  fab = DefaultApi(ApiClient(configuration=Configuration(host="http://localhost:8000", access_token=token["access_token"])))
+  return fab, {"Authorization": f"Bearer {token['access_token']}"}
+
+
 def _generic_run(benchmark_id, submission_data_url, task_queue_name, test_id, verify):
   try:
-    token = backend_application_flow(
-      client_id='fab-client-credentials',
-      client_secret='top-secret',
-      token_url='http://localhost:8081/realms/flatland/protocol/openid-connect/token',
-    )
-    logger.info(token)
-    fab = DefaultApi(ApiClient(configuration=Configuration(host="http://localhost:8000", access_token=token["access_token"])))
+    fab, _ = _fab_client()
     ret = fab.submissions_post(SubmissionsPostRequest(
       name="fancy",
       benchmark_id=benchmark_id,
@@ -212,20 +220,20 @@ def _generic_run(benchmark_id, submission_data_url, task_queue_name, test_id, ve
 
     run_task(task_queue_name, submission_id, submission_data_url, tests=[test_id])
 
-    token = backend_application_flow(
-      client_id='fab-client-credentials',
-      client_secret='top-secret',
-      token_url='http://localhost:8081/realms/flatland/protocol/openid-connect/token',
-    )
-    logger.info(token)
-    fab = DefaultApi(ApiClient(configuration=Configuration(host="http://localhost:8000", access_token=token["access_token"])))
-
+    # a fresh token: the task may have run longer than the first one is valid
+    fab, auth_headers = _fab_client()
     test_results = fab.results_submissions_submission_id_tests_test_ids_get(
       submission_id=submission_id,
-      test_ids=[test_id])
+      test_ids=[test_id],
+      _headers=auth_headers)
     logger.info("results downloaed")
     _pretty_print(test_results)
     verify(test_results)
+
+    # newest first
+    statuses = fab.submissions_submission_ids_statuses_get(submission_ids=[submission_id], _headers=auth_headers)
+    logger.info(f"statuses {statuses}")
+    assert [s.status for s in reversed(statuses.body)] == ["SUBMITTED", "STARTED", "SUCCESS"]
     return submission_id
 
   except BaseException as e:
@@ -248,7 +256,7 @@ def _generic_run(benchmark_id, submission_data_url, task_queue_name, test_id, ve
 
 # https://stackoverflow.com/questions/21953835/run-subprocess-and-print-output-to-logging
 def exec_with_logging(exec_args: List[str], log_level_stdout=logging.DEBUG, log_level_stderr=logging.WARN, collect: bool = False):
-  logger.debug(f"/ Start %s", exec_args)
+  logger.debug("/ Start %s", exec_args)
   try:
     proc = subprocess.Popen(exec_args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     stdout, stderr = proc.communicate()

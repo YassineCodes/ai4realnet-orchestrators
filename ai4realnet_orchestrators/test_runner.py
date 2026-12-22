@@ -28,10 +28,15 @@ class TestRunner:
         self.submission_data_url = submission_data_url
         self.submission_id = submission_id
 
-    def run(self) -> List[Tuple[str, str, str]]:
+    def run(self, scenario_ids: List[str] = None) -> List[Tuple[str, str, str]]:
         """
         In general, no need to override this method.
         Override this method in case all scenarios should be run here, e.g. if special logic is needed.
+
+        Parameters
+        ----------
+        scenario_ids : List[str]
+          optional subset of `self.scenario_ids` to run; runs all if not given.
 
         Returns
         -------
@@ -39,7 +44,7 @@ class TestRunner:
           scenario_id, key, value
         """
         results = []
-        for scenario_id in self.scenario_ids:
+        for scenario_id in (scenario_ids if scenario_ids is not None else self.scenario_ids):
             scenario_results = self.run_scenario(scenario_id, self.submission_id)
             for key, value in scenario_results.items():
                 results.append((scenario_id, key, value))

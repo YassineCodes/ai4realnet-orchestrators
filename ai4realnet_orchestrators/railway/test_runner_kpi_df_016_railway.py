@@ -4,12 +4,19 @@ from pathlib import Path
 
 from flatland.trajectories.trajectories import Trajectory
 
-from ai4realnet_orchestrators.railway.abstract_test_runner_railway import AbtractTestRunnerRailway
+from ai4realnet_orchestrators.railway.abstract_test_runner_railway import AbtractTestRunnerRailway, SNAPSHOT_INTERVAL
 
 DATA_VOLUME_MOUNTPATH = os.environ.get("DATA_VOLUME_MOUNTPATH", "/app/data")
 SCENARIOS_VOLUME_MOUNTPATH = os.environ.get("SCENARIOS_VOLUME_MOUNTPATH", "/app/scenarios")
 
-DLA_DATA_URL = "ghcr.io/flatland-association/flatland-baselines-deadlock-avoidance-heuristic:v4.2.6"
+# Pinned (not :latest), since :latest moves with flatland-rl@main. DelayRewards needs flatland-rl>=4.3.0.
+# N.B. the tag is flatland-baselines' version: the image was built 2026-09-21 with flatland-rl@main (fe1c5b21,
+# 212 commits after flatland-rl v4.3.0), not with flatland-rl==4.3.0 as in requirements.txt. Submissions built on
+# another flatland-rl may simulate differently, which skews the delay comparison.
+DLA_DATA_URL = os.environ.get(
+  "DLA_DATA_URL",
+  "ghcr.io/flatland-association/flatland-baselines-deadlock-avoidance-heuristic:v4.3.0-py3.12",
+)
 DLA_POLICY_ARGS = [
   "--policy-pkg", "flatland_baselines.deadlock_avoidance_heuristic.policy.deadlock_avoidance_policy",
   "--policy-cls", "DeadLockAvoidancePolicy",
@@ -39,7 +46,7 @@ class TestRunner_KPI_DF_016_Railway(AbtractTestRunnerRailway):
       "--effects-generator-kwargs", "condition_cls", "on_map_state_condition",
       "--ep-id", scenario_id,
       "--env-path", f"{SCENARIOS_VOLUME_MOUNTPATH}/{env_path}",
-      "--snapshot-interval", "10",
+      "--snapshot-interval", SNAPSHOT_INTERVAL,
     ]
 
     data_dir_dla = f"{DATA_VOLUME_MOUNTPATH}/{submission_id}/{self.test_id}/{scenario_id}/dla_baseline"

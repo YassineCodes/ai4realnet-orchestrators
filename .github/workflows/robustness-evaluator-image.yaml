@@ -1,0 +1,41 @@
+name: Robustness evaluator image
+
+# Publishes the evaluator image of the robustness/resilience KPIs for every commit on main, tagged with the commit
+# SHA, so an orchestrator running from a checkout sets
+# ROBUSTNESS_EVALUATOR_IMAGE=ghcr.io/flatland-association/ai4realnet-railway-evaluator:$(git rev-parse HEAD).
+# Run it by hand (workflow_dispatch) to publish the image of another branch's head.
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+env:
+  REGISTRY: ghcr.io/flatland-association
+
+jobs:
+  publish:
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v6
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ai4realnet_orchestrators/railway/evaluator/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.REGISTRY }}/ai4realnet-railway-evaluator:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
